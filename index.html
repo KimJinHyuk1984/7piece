@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>칠교놀이 - 정렬 모드</title>
+    <style>
+      body {
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 100vh;
+        background-color: #eef2f7;
+        font-family: "Pretendard", sans-serif;
+        overflow: hidden;
+      }
+      h1 {
+        color: #2c3e50;
+        margin-bottom: 5px;
+      }
+      p {
+        color: #7f8c8d;
+        font-size: 0.95rem;
+        margin-bottom: 15px;
+      }
+
+      #canvas-container {
+        position: relative;
+        width: 800px;
+        height: 600px;
+        background: #ffffff;
+        border-radius: 20px;
+        box-shadow: 0 15px 35px rgba(0, 0, 0, 0.1);
+        border: 2px solid #dcdde1;
+      }
+
+      /* 조각 설정 */
+      .tangram-piece {
+        position: absolute;
+        cursor: move;
+        filter: drop-shadow(2px 2px 4px rgba(0, 0, 0, 0.15));
+        user-select: none;
+        /* SVG 자체는 클릭을 무시하고 내부 도형(polygon)만 클릭되게 설정 */
+        pointer-events: none;
+        transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      }
+
+      .tangram-piece polygon {
+        pointer-events: auto; /* 실제 색상이 있는 부분만 클릭 가능 */
+        stroke: rgba(255, 255, 255, 0.3);
+        stroke-width: 1px;
+      }
+
+      .tangram-piece:active {
+        filter: drop-shadow(5px 10px 15px rgba(0, 0, 0, 0.25));
+      }
+
+      .controls {
+        margin-top: 25px;
+        display: flex;
+        gap: 15px;
+      }
+
+      button {
+        padding: 12px 28px;
+        border: none;
+        border-radius: 12px;
+        background-color: #3498db;
+        color: white;
+        cursor: pointer;
+        font-size: 1rem;
+        font-weight: 600;
+        transition:
+          background 0.2s,
+          transform 0.1s;
+      }
+
+      button:hover {
+        background-color: #2980b9;
+      }
+      button:active {
+        transform: scale(0.95);
+      }
+      .reset-btn {
+        background-color: #2ecc71;
+      }
+      .reset-btn:hover {
+        background-color: #27ae60;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>창의 칠교놀이</h1>
+    <p>
+      드래그로 이동, <b>클릭</b>으로 회전하세요. '위치 초기화' 시 정사각형으로
+      모입니다.
+    </p>
+
+    <div id="canvas-container"></div>
+
+    <div class="controls">
+      <button class="reset-btn" onclick="resetGame()">
+        정사각형으로 초기화
+      </button>
+    </div>
+
+    <script>
+      const container = document.getElementById("canvas-container");
+
+      // 칠교 표준 정사각형 구성을 위한 좌표 (200x200 기준)
+      const pieceData = [
+        { id: "L-Tri1", points: "0,0 200,0 100,100", color: "#FF595E" }, // 대삼각형 1
+        { id: "L-Tri2", points: "0,0 100,100 0,200", color: "#FFCA3A" }, // 대삼각형 2
+        { id: "M-Tri", points: "200,200 100,200 200,100", color: "#8AC926" }, // 중삼각형
+        { id: "S-Tri1", points: "200,0 200,100 150,50", color: "#1982C4" }, // 소삼각형 1
+        { id: "S-Tri2", points: "100,100 150,150 50,150", color: "#6A4C93" }, // 소삼각형 2
+        {
+          id: "Square",
+          points: "100,100 150,50 200,100 150,150",
+          color: "#F4A261",
+        }, // 정사각형
+        {
+          id: "Para",
+          points: "0,200 100,200 150,150 50,150",
+          color: "#2A9D8F",
+        }, // 평행사변형
+      ];
+
+      let zIndexCounter = 10;
+
+      function createPieces() {
+        container.innerHTML = "";
+        // 캔버스 중앙 위치 계산 (정사각형의 시작점)
+        const startX = (container.clientWidth - 200) / 2;
+        const startY = (container.clientHeight - 200) / 2;
+
+        pieceData.forEach((data) => {
+          const svg = document.createElementNS(
+            "http://www.w3.org/2000/svg",
+            "svg",
+          );
+          const poly = document.createElementNS(
+            "http://www.w3.org/2000/svg",
+            "polygon",
+          );
+
+          // SVG 크기를 넉넉히 잡아 회전 시 잘리지 않게 함 (중심점 100,100)
+          svg.setAttribute("viewBox", "0 0 200 200");
+          svg.setAttribute("width", "200");
+          svg.setAttribute("height", "200");
+          svg.classList.add("tangram-piece");
+
+          // 초기 위치 설정 (중앙 정렬)
+          svg.style.left = `${startX}px`;
+          svg.style.top = `${startY}px`;
+          svg.style.transformOrigin = "100px 100px"; // 200x200의 중심 기준 회전
+          svg.dataset.rotation = 0;
+
+          poly.setAttribute("points", data.points);
+          poly.setAttribute("fill", data.color);
+
+          svg.appendChild(poly);
+          container.appendChild(svg);
+
+          // 이벤트 바인딩
+          svg.addEventListener("mousedown", startDrag);
+          svg.addEventListener("click", rotatePiece);
+          svg.addEventListener(
+            "touchstart",
+            (e) => {
+              const touch = e.touches[0];
+              startDrag({
+                target: svg,
+                clientX: touch.clientX,
+                clientY: touch.clientY,
+              });
+            },
+            { passive: false },
+          );
+        });
+      }
+
+      let activePiece = null;
+      let offset = { x: 0, y: 0 };
+      let isDragging = false;
+
+      function startDrag(e) {
+        activePiece = e.target.closest(".tangram-piece");
+        if (!activePiece) return;
+
+        isDragging = false; // 드래그 시작 시점에는 아직 클릭인지 드래그인지 모름
+        activePiece.style.zIndex = ++zIndexCounter;
+
+        const rect = activePiece.getBoundingClientRect();
+        const containerRect = container.getBoundingClientRect();
+
+        offset.x = e.clientX - rect.left;
+        offset.y = e.clientY - rect.top;
+
+        const onMouseMove = (ev) => {
+          isDragging = true;
+          const moveX =
+            (ev.clientX || ev.touches[0].clientX) -
+            containerRect.left -
+            offset.x;
+          const moveY =
+            (ev.clientY || ev.touches[0].clientY) -
+            containerRect.top -
+            offset.y;
+          activePiece.style.left = `${moveX}px`;
+          activePiece.style.top = `${moveY}px`;
+        };
+
+        const onMouseUp = () => {
+          window.removeEventListener("mousemove", onMouseMove);
+          window.removeEventListener("mouseup", onMouseUp);
+          window.removeEventListener("touchmove", onMouseMove);
+          window.removeEventListener("touchend", onMouseUp);
+        };
+
+        window.addEventListener("mousemove", onMouseMove);
+        window.addEventListener("mouseup", onMouseUp);
+        window.addEventListener("touchmove", onMouseMove, { passive: false });
+        window.addEventListener("touchend", onMouseUp);
+      }
+
+      function rotatePiece(e) {
+        // 드래그를 하지 않고 단순히 클릭했을 때만 회전
+        if (isDragging) return;
+
+        const piece = e.target.closest(".tangram-piece");
+        let rotation = parseInt(piece.dataset.rotation) + 45;
+        piece.dataset.rotation = rotation;
+        piece.style.transform = `rotate(${rotation}deg)`;
+      }
+
+      function resetGame() {
+        // 모든 조각을 다시 생성하여 중앙 정사각형으로 정렬
+        createPieces();
+      }
+
+      // 페이지 로드 시 초기화
+      createPieces();
+    </script>
+  </body>
+</html>
